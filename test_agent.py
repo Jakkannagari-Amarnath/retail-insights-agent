@@ -41,6 +41,15 @@ def test_unsupported_number_flagged():
     r = agent.answer("q", tools, log=lambda *_: None)   # critic approves a draft that still has 99999
     assert 99999.0 in r["unsupported_numbers"]
 
+def test_unresolved_issues_force_low_confidence():
+    bad = json.dumps({"ok": False, "issues": ["still wrong"], "confidence": "High", "verify": []})
+    llm.ask = make_fake([bad, bad, bad])
+    r = agent.answer("q", tools, log=lambda *_: None)
+    assert r["rounds"] == agent.MAX_ROUNDS + 1 and r["approved"] is False
+    assert r["review"]["confidence"] == "Low"
+    assert "still wrong" in " ".join(r["review"]["verify"])
+    assert "no (open issues" in agent.to_markdown(r)
+
 def test_tools_are_read_only_and_validated():
     try: tools.call("group_agg", {"by": "Nope", "value": "Revenue"}); assert False
     except ValueError: pass

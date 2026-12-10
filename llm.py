@@ -26,7 +26,7 @@ def _post_with_retry(url, headers, payload):
         raise RuntimeError(f"HTTP {r.status_code}: {r.text[:400]}")
     return None, "busy"
 
-def ask(system: str, user: str, max_tokens: int = 1500) -> str:
+def ask(system: str, user: str, max_tokens: int = 4096) -> str:
     global _working_model
     provider = os.getenv("LLM_PROVIDER", "anthropic").lower()
     if provider == "anthropic":
@@ -56,7 +56,10 @@ def ask(system: str, user: str, max_tokens: int = 1500) -> str:
                 if model != _working_model:
                     print(f"[using Gemini model: {model}]", file=sys.stderr)
                 _working_model = model
-                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                cand = r.json()["candidates"][0]
+                if cand.get("finishReason") == "MAX_TOKENS":
+                    print("  [warning: the model reply was cut off at the token limit]", file=sys.stderr)
+                return cand["content"]["parts"][0]["text"]
             skipped.append(f"{model}: {why}")
         raise RuntimeError("No Gemini model worked. Tried: " + "; ".join(skipped) +
                            ". Wait a few minutes, or set GEMINI_MODEL to a model name from aistudio.google.com.")

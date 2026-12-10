@@ -76,17 +76,22 @@ def answer(question, tools, log=print):
     log("ANALYST: first draft")
     draft = analyst(question, evidence)
     review, rounds = None, 0
-    for rounds in range(1, MAX_ROUNDS + 1):  # PATTERN 3: reflection loop
+    while True:  # PATTERN 3: reflection loop (the last revision is always reviewed again)
+        rounds += 1
         log(f"CRITIC: review round {rounds}")
         review = critic(question, evidence, draft)
-        if review.get("ok"):
+        if review.get("ok") or rounds > MAX_ROUNDS:
             break
         log(f"  issues: {review.get('issues')}")
         log("ANALYST: revising draft")
         draft = analyst(question, evidence, review.get("issues"), draft)
+    approved = bool(review.get("ok"))
+    if not approved:  # never show high confidence when the critic still has open issues
+        review["confidence"] = "Low"
+        review.setdefault("verify", []).extend(f"Open critic issue: {i}" for i in review.get("issues", []))
     flagged = unsupported_numbers(draft, evidence)
     return {"question": question, "steps": steps, "evidence": evidence, "answer": draft,
-            "review": review, "rounds": rounds, "unsupported_numbers": flagged}
+            "review": review, "rounds": rounds, "approved": approved, "unsupported_numbers": flagged}
 
 def to_markdown(r):
     md = [f"# Question\n{r['question']}\n", f"# Answer\n{r['answer']}\n", "# Evidence (from tools)"]
@@ -94,6 +99,7 @@ def to_markdown(r):
         md.append(f"**{e['id']}** `{e['tool']}({e['args']})`: {e['why']}\n```\n{json.dumps(e['result'], indent=1)}\n```")
     rv = r["review"] or {}
     md.append(f"# Trust check\n- Critic confidence: **{rv.get('confidence', 'n/a')}** after {r['rounds']} review round(s)")
+    md.append(f"- Critic approved the final answer: **{'yes' if r['approved'] else 'no (open issues below)'}**")
     md.append("- Numbers in the answer that are not directly in the evidence (verify): " +
               (", ".join(map(str, r["unsupported_numbers"])) or "none"))
     for v in rv.get("verify", []): md.append(f"- A human should check: {v}")
